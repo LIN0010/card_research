@@ -243,7 +243,7 @@ test('correcting left to right updates both sequences after reload and preserves
   } finally { await db.close() }
 })
 
-test('journal UI: responsive navigation, explicit sources, prefixes, compact cards and advanced settings', async ({ page }, testInfo) => {
+test('mobile-first recording: recent order, responsive navigation, keyboard, prefixes and session controls', async ({ page }, testInfo) => {
   const db = await attachDatabase(page)
   async function seed(action: string, payload: object) {
     const result = await db.query<{ value: { id: string } }>('select public.apply_command($1::uuid,$2,$3::jsonb) as value', [randomUUID(), action, JSON.stringify(payload)])
@@ -274,16 +274,31 @@ test('journal UI: responsive navigation, explicit sources, prefixes, compact car
     await expect(page.getByRole('button', { name: '選擇來源後儲存', exact: true })).toBeDisabled()
     await expect(page.locator('.advanced-settings .batch').first()).toBeHidden()
     await expect(page.locator('.draw-details').first()).toBeHidden()
-    for (const [width, height] of [[390, 844], [1440, 1000], [768, 1024], [360, 800], [320, 740]]) {
+    await expect(page.locator('.card-number')).toHaveText(['AP6-022', 'AP6-14P', 'A06-001', 'AP6-049'])
+    const navigation = page.getByRole('navigation', { name: '主要功能' })
+    const recent = page.getByRole('button', { name: '最近', exact: true })
+    const split = page.getByRole('button', { name: '左右卡匣', exact: true })
+    for (const [width, height] of [[375, 812], [390, 844], [430, 932], [1280, 900], [768, 1024], [320, 740]]) {
       await page.setViewportSize({ width, height })
-      await expect(page.getByRole('navigation', { name: '主要功能' })).toBeVisible()
+      await expect(navigation).toBeVisible()
+      await expect(page.locator('.recording-page')).toHaveCSS('grid-template-columns', width < 960 ? /^\d+(\.\d+)?px$/ : /px .*px/)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      expect(await navigation.evaluate(element => getComputedStyle(element).position)).toBe('static')
+      if ([375, 390, 430, 1280].includes(width)) {
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await page.screenshot({ path: testInfo.outputPath(`card-research-${width}.png`), fullPage: true })
+      }
+      await split.click()
       const left = await page.getByRole('region', { name: '左卡匣序列' }).boundingBox()
       const right = await page.getByRole('region', { name: '右卡匣序列' }).boundingBox()
-      expect(left!.x).toBeLessThan(right!.x)
-      expect(Math.abs(left!.y - right!.y)).toBeLessThan(2)
+      if (width < 768) {
+        expect(left!.x).toBeCloseTo(right!.x)
+        expect(right!.y).toBeGreaterThanOrEqual(left!.y + left!.height)
+      } else {
+        expect(left!.x).toBeLessThan(right!.x)
+        expect(Math.abs(left!.y - right!.y)).toBeLessThan(2)
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      const navPosition = await page.getByRole('navigation', { name: '主要功能' }).evaluate(element => getComputedStyle(element).position)
-      expect(navPosition).toBe(width < 768 ? 'fixed' : 'static')
       await expect(page.getByRole('button', { name: '下一局（卡序延續）', exact: true })).toHaveAccessibleDescription('同一台機器繼續遊玩，中間沒有其他人抽卡。')
       await expect(page.getByRole('button', { name: '結束本次紀錄', exact: true })).toHaveAccessibleDescription('離開、換機台或其他玩家接手時使用。')
       const guides = page.locator('.session-action-guide')
@@ -293,17 +308,22 @@ test('journal UI: responsive navigation, explicit sources, prefixes, compact car
         expect(noteBox!.y).toBeGreaterThanOrEqual(buttonBox!.y + buttonBox!.height)
         expect(await guide.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
       }
-      if (width === 390 || width === 1440) await page.screenshot({ path: testInfo.outputPath(`card-research-${width}.png`), fullPage: true })
+      await recent.click()
     }
-    await page.setViewportSize({ width: 390, height: 844 })
+    // A short viewport reproduces the available height with a software keyboard.
+    await page.setViewportSize({ width: 390, height: 420 })
     await page.getByRole('button', { name: 'AP6- 帶入', exact: true }).click()
     await expect(page.getByLabel('卡片編號', { exact: true })).toHaveValue('AP6-')
     await page.getByLabel('卡片編號', { exact: true }).pressSequentially('14P')
     await expect(page.getByRole('radio', { name: '簽名', exact: true })).toBeChecked()
     await page.getByRole('radio', { name: '四星', exact: true }).check()
     await page.getByRole('radio', { name: '左卡匣', exact: true }).check()
-    await page.getByRole('button', { name: '儲存左卡匣出卡', exact: true }).click()
+    const save = page.getByRole('button', { name: '儲存左卡匣出卡', exact: true })
+    await save.scrollIntoViewIfNeeded()
+    await expect(save).toBeInViewport({ ratio: 1 })
+    await save.click()
     await expect(page.getByLabel('卡片編號', { exact: true })).toHaveValue('')
+    await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.locator('.save-feedback')).toContainText('已儲存')
     await expect(page.getByRole('radio', { name: '左卡匣', exact: true })).not.toBeChecked()
     const saved = (await db.query<Draw>('select * from public.draws where draw_index = 5')).rows[0]
@@ -444,6 +464,7 @@ test('permanent deletion confirms, retries a lost response without restoring dat
     await draw(page, '左卡匣', 'AP6-022')
     const unknown = (await db.query<Draw>('select * from public.draws where segment_id=$1 and draw_index=2', [segment.id])).rows[0]
     expect(unknown).toMatchObject({ card_number: null, card_number_unknown: true, draw_index: 2, side_index: 2 })
+    await page.getByRole('button', { name: '整體時間順序', exact: true }).click()
     await expect(page.locator('.sequence-no')).toHaveText(['01', '02', '03'])
     const row = page.locator(`[data-draw-id="${unknown.id}"]`)
     await row.locator('.card-menu > summary').click()
@@ -460,7 +481,7 @@ test('permanent deletion confirms, retries a lost response without restoring dat
     await expect(page.locator('.sequence-gap-notice')).toContainText('#2')
     await expect(page.locator('.sequence-gap-notice')).toContainText('不可視為連續卡序')
     await page.reload()
-    await expect(page.locator('.sequence-no')).toHaveText(['01', '03'])
+    await expect(page.locator('.sequence-no')).toHaveText(['03', '01'])
     await page.locator('.sequence-section').screenshot({ path: testInfo.outputPath('original-position-gap.png') })
     await page.getByRole('checkbox', { name: /卡號未知/ }).check()
     await page.getByRole('radio', { name: '左卡匣', exact: true }).check()

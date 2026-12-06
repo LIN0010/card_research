@@ -15,12 +15,12 @@ export function NewSegment({ machineId, mutate, busy, onCreated, feedback }: { m
       onCreated(result.id); setOpen(false)
     } catch { /* Keep all fields available for a retry. */ }
   }
-  return <><button className="primary start-session" disabled={busy} onClick={() => setOpen(true)}><Icon name="plus" size={18} />開始抽卡</button>
+  return <><button className="start-session" disabled={busy} onClick={() => setOpen(true)}><Icon name="plus" size={18} />開始抽卡</button>
     {open && <Dialog title="開始抽卡" busy={busy} onClose={() => setOpen(false)}>
-      <p className="muted">為這次抽卡開一頁新手帳。換局不需要另開場次。</p>
+      <p className="muted">建立新場次及第 1 局。同一機台連續遊玩時可使用「下一局」。</p>
       <form onSubmit={submit}><fieldset disabled={busy}>
         <label>場次名稱<input name="label" required maxLength={100} defaultValue={`${new Date().toLocaleDateString('zh-TW')} 的抽卡紀錄`} /></label>
-        <label>備註（選填）<textarea name="notes" maxLength={5000} placeholder="記下今天的小發現…" /></label>
+        <label>備註（選填）<textarea name="notes" maxLength={5000} placeholder="例如：中途補卡或更換機台" /></label>
         <details className="advanced-inline"><summary>進階設定</summary><p className="muted">無法確認是否同一批時，保留「不確定」，不會假設卡序延續。</p>
           <div className="grid grid-cols-2 gap-3">{(['left', 'right'] as const).map(side => <label key={side}>{side === 'left' ? '左' : '右'}卡匣批次狀態<select name={`${side}_certainty`} defaultValue="uncertain"><option value="uncertain">不確定（獨立批次）</option><option value="confirmed">已確認裝填批次</option></select></label>)}</div>
         </details>
@@ -49,15 +49,26 @@ function BatchControl({ side, segment, cartridge, mutate, busy }: { side: 'left'
   </div>
 }
 export function SegmentControls({ segment, data, mutate, busy }: { segment: Segment; data: DataSet; mutate: Mutate; busy: boolean }) {
-  return <details className="panel advanced-settings"><summary><Icon name="settings" /><span>進階設定<small>卡匣更換、批次與不確定狀態</small></span><Icon name="chevron" size={16} /></summary>
-    <div className="grid gap-3 sm:grid-cols-2">{(['left', 'right'] as const).map(side => <BatchControl key={`${segment.id}-${side}`} side={side} segment={segment} cartridge={activeCartridge(data.cartridges, segment.id, side)} mutate={mutate} busy={busy} />)}</div>
-    <p className="muted mt-3">不同場次不直接串接。補卡、更換或無法確認時，請建立新的卡匣批次。</p>
-  </details>
+  const sides = ['left', 'right'] as const
+  const cartridges = sides.map(side => activeCartridge(data.cartridges, segment.id, side))
+  return <>
+    <div className="batch-statuses">{sides.map((side, index) => {
+      const cartridge = cartridges[index]
+      return <div key={side} className={`batch-status ${side}`}>
+        <Icon name="cards" size={17} /><div><strong>{side === 'left' ? '左卡匣' : '右卡匣'}</strong>
+          <small>{cartridge ? `批次 ${cartridge.batch_index} · ${cartridge.certainty === 'confirmed' ? '已確認' : '不確定'}` : '無批次'}</small></div>
+      </div>
+    })}</div>
+    <details className="advanced-settings"><summary><Icon name="settings" size={16} />卡匣批次設定<Icon name="chevron" size={14} /></summary>
+      <div className="batch-statuses">{sides.map((side, index) => <BatchControl key={side} side={side} segment={segment} cartridge={cartridges[index]} mutate={mutate} busy={busy} />)}</div>
+      <p className="muted mt-3">補卡、更換或無法確認時，請建立新的卡匣批次。</p>
+    </details>
+  </>
 }
 export function SessionActions({ segment, mutate, busy }: { segment: Segment; mutate: Mutate; busy: boolean }) {
   const helpId = useId()
-  if (segment.ended_at) return <span className="muted ended-label">本次紀錄已結束，紀錄會好好保留。</span>
-  return <><div className="session-action-guide"><button className="primary" aria-label="下一局（卡序延續）" aria-describedby={`${helpId}-next`} disabled={busy} onClick={() => { void mutate('start_game', { segment_id: segment.id }).catch(() => {}) }}><Icon name="plus" size={17} /><span>下一局<span className="action-qualifier">（卡序延續）</span></span></button>
+  if (segment.ended_at) return null
+  return <><div className="session-action-guide"><button aria-label="下一局（卡序延續）" aria-describedby={`${helpId}-next`} disabled={busy} onClick={() => { void mutate('start_game', { segment_id: segment.id }).catch(() => {}) }}><Icon name="plus" size={17} /><span>下一局<span className="action-qualifier">（卡序延續）</span></span></button>
       <small id={`${helpId}-next`}>同一台機器繼續遊玩，中間沒有其他人抽卡。</small>
     </div>
     <div className="session-action-guide"><button className="end-session" aria-describedby={`${helpId}-end`} disabled={busy} onClick={() => { if (window.confirm('確定要結束本次紀錄嗎？\n離開、換機台或其他玩家接手時使用。\n所有紀錄會保留；若同一台機器繼續遊玩且中間沒有其他人抽卡，請選「下一局（卡序延續）」。')) void mutate('close_segment', { segment_id: segment.id }).catch(() => {}) }}>結束本次紀錄</button>

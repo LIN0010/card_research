@@ -42,7 +42,8 @@ function fixture() {
 it('shows corrected left/right order while retaining original-source audit fields', async () => {
   const user = userEvent.setup()
   const data = fixture()
-  const { container } = render(<SequenceView segmentId="segment" data={data} mutate={vi.fn()} busy={false} />)
+  render(<SequenceView segmentId="segment" data={data} mutate={vi.fn()} busy={false} />)
+  await user.click(screen.getByRole('button', { name: '左右卡匣' }))
   const left = screen.getByRole('region', { name: '左卡匣序列' })
   const right = screen.getByRole('region', { name: '右卡匣序列' })
   expect([...left.querySelectorAll('.card-number')].map(el => el.textContent)).toEqual(['AP6-022'])

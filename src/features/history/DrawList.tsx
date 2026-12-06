@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent } from 'react'
 import { SourceFields } from '../../components/FormFields'
 import { Icon } from '../../components/Icon'
 import { cardLabel, orderedDraws } from '../../lib/sequences'
@@ -34,7 +34,7 @@ export function DrawList({ draws, data, mutate, busy, context = false, compact =
 }) {
   const [editing, setEditing] = useState<string | null>(null)
   draws = draws.filter(draw => !draw.deleted_at)
-  if (!draws.length) return <div className="empty"><Icon name="cards" size={26} /><p>{compact ? '等待下一張小收藏' : '尚無符合的紀錄。'}</p></div>
+  if (!draws.length) return <div className="empty"><Icon name="cards" size={26} /><p>{compact ? '尚無出卡紀錄' : '尚無符合的紀錄。'}</p></div>
   return <ol className={`draw-list ${compact ? 'compact-list' : ''}`}>{draws.map(d => {
     const game = data.games.find(g => g.id === d.game_id)
     const segment = data.observation_segments.find(s => s.id === d.segment_id)
@@ -62,7 +62,10 @@ export function DrawList({ draws, data, mutate, busy, context = false, compact =
       {context && <p className="muted history-context">{storeLabel(store)}／{machine?.machine_name} · {segment?.game_version ?? machine?.game_version} · {segment?.label}</p>}
       {compact ? <>
         <div className="card-face"><span className="sequence-no" aria-label={`原始序號 ${displayOrder}`}>{String(displayOrder).padStart(2, '0')}</span>
-          <div className="card-summary"><strong className="card-number">{cardLabel(d)}</strong><span className={`rarity rarity-${d.rarity}`}>{d.rarity !== 'unknown' && <Icon name="star" size={11} />}{rarityLabels[d.rarity]}</span></div>
+          <div className="card-summary">
+            <strong className="card-number">{cardLabel(d)}</strong>
+            <div className="card-meta"><span className={`side-tag ${d.side}`}>{sideLabels[d.side]}</span><span>第 {game?.game_index ?? '—'} 局</span><span>{rarityLabels[d.rarity]}</span></div>
+          </div>
           <details className="card-menu"><summary aria-label={`卡片 ${cardLabel(d)} 的更多操作`} title="更多操作"><Icon name="more" size={20} /></summary>
             <div className="card-menu-content">{actions}{editor}<details className="draw-details"><summary>詳細資料</summary>{detailCopy}{audit}</details></div>
           </details>
@@ -74,19 +77,20 @@ export function DrawList({ draws, data, mutate, busy, context = false, compact =
     </li>
   })}</ol>
 }
-export function SequenceView({ segmentId, data, mutate, busy, sessionActions }: { segmentId: string; data: DataSet; mutate: Mutate; busy: boolean; sessionActions?: ReactNode }) {
-  const [view, setView] = useState<'split' | 'timeline' | 'unknown'>('split')
+export function SequenceView({ segmentId, data, mutate, busy }: { segmentId: string; data: DataSet; mutate: Mutate; busy: boolean }) {
+  const [view, setView] = useState<'recent' | 'split' | 'timeline' | 'unknown'>('recent')
   const draws = orderedDraws(data.draws, segmentId)
   const valid = draws.filter(d => !d.deleted_at)
   const last = valid.at(-1)
   const list = (items: Draw[]) => <DrawList draws={items} data={data} mutate={mutate} busy={busy} compact />
-  return <section className="panel sequence-section"><div className="section-heading"><div><p className="eyebrow">TODAY'S COLLECTION</p><h2>本次卡序 <span className="heading-count">{valid.length} 張</span></h2></div><Icon name="book" size={25} /></div>
+  return <section className="panel sequence-section">
+    <div className="section-heading"><h2>本次出卡紀錄</h2><span className="soft-tag">{valid.length} 張</span></div>
+    <div className="sequence-tabs" role="group" aria-label="卡序檢視">{([['recent', '最近'], ['timeline', '整體時間順序'], ['split', '左右卡匣'], ['unknown', '不明來源']] as const).map(([value, label]) => <button aria-pressed={view === value} className={view === value ? 'selected' : ''} key={value} onClick={() => setView(value)}>{label}</button>)}</div>
     <SequenceGaps data={data} segmentId={segmentId} />
-    <div className="sequence-tabs" role="group" aria-label="卡序檢視">{([['split', '左右卡匣'], ['timeline', '整體時間順序'], ['unknown', '不明來源']] as const).map(([value, label]) => <button aria-pressed={view === value} className={view === value ? 'selected' : ''} key={value} onClick={() => setView(value)}>{label}{value === 'unknown' && <span className="tab-count">{valid.filter(d => d.side === 'unknown').length}</span>}</button>)}</div>
     {view === 'split' ? <div className="cartridge-columns">{(['left', 'right'] as const).map(side => <section className={`cartridge-column ${side}`} key={side} data-side={side} aria-label={`${sideLabels[side]}卡匣序列`}>
-      <div className="column-heading"><span className="column-letter">{side === 'left' ? 'L' : 'R'}</span><h3>{sideLabels[side]}卡匣</h3><span>{valid.filter(d => d.side === side).length} 張</span></div>{list(valid.filter(d => d.side === side))}
-    </section>)}</div> : <div className="single-sequence">{list(view === 'timeline' ? valid : valid.filter(d => d.side === 'unknown'))}</div>}
+      <div className="column-heading"><h3>{sideLabels[side]}卡匣</h3><span>{valid.filter(d => d.side === side).length} 張</span></div>{list(valid.filter(d => d.side === side))}
+    </section>)}</div> : <div className="single-sequence">{list(view === 'recent' ? [...valid].reverse() : view === 'timeline' ? valid : valid.filter(d => d.side === 'unknown'))}</div>}
     <p className="sequence-footnote">卡片以原始全域序號顯示，不重排或填補缺口；卡號未知代表確實有出卡。來源修正與原始側序可在詳細資料查看。</p>
-    <div className="session-actions"><button disabled={busy || !last} onClick={() => { if (last && window.confirm(`確認永久刪除上一筆「${cardLabel(last)}」（原始 #${last.draw_index}）？\n出卡紀錄與專屬操作歷史將永久移除，無法復原。`)) void mutate('delete_draw', { segment_id: last.segment_id, id: last.id, revision: last.revision, confirmed: true }).catch(() => {}) }}><Icon name="trash" size={17} />刪除上一筆</button>{sessionActions}</div>
+    <div className="sequence-actions"><button disabled={busy || !last} onClick={() => { if (last && window.confirm(`確認永久刪除上一筆「${cardLabel(last)}」（原始 #${last.draw_index}）？\n出卡紀錄與專屬操作歷史將永久移除，無法復原。`)) void mutate('delete_draw', { segment_id: last.segment_id, id: last.id, revision: last.revision, confirmed: true }).catch(() => {}) }}><Icon name="trash" size={17} />刪除上一筆</button></div>
   </section>
 }

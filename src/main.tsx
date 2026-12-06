@@ -5,6 +5,7 @@ import { App } from './app/App'
 import { AuthPanel, PasswordReset } from './features/auth/AuthPanel'
 import { supabase } from './lib/supabase'
 import './styles.css'
+import './recording.css'
 
 function Root() {
   const [session, setSession] = useState<Session | null>(null)

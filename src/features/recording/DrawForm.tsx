@@ -32,20 +32,20 @@ export function DrawForm({ segmentId, gameId, gameIndex, gameVersion = '', mutat
     } catch { /* Keep the exact unsaved input and selected source on failure. */ }
     finally { submitting.current = false }
   }
-  return <section className="panel draw-entry"><div className="section-heading"><div><p className="eyebrow">ONE MORE CARD</p><h2>快速出卡紀錄</h2></div><span className="soft-tag">第 {gameIndex} 局</span></div>
+  return <section className="panel draw-entry"><div className="section-heading"><h2>快速出卡紀錄</h2><span className="soft-tag">第 {gameIndex} 局</span></div>
     <form onSubmit={submit}><fieldset disabled={busy} className="quick-form-layout">
       <QuickFields side={side} onSide={setSide} disabled={busy} />
       <div className="card-input-area"><label className="card-input-label">卡片編號<input ref={input} autoComplete="off" autoCapitalize="off" spellCheck={false} required={!cardUnknown} disabled={cardUnknown} maxLength={64} placeholder={prefix ? `${prefix}049` : '輸入完整卡號或先帶入前綴'} value={card} onChange={e => changeCard(e.target.value)} /></label>
-        <label className="inline-check unknown-card-toggle"><input type="checkbox" checked={cardUnknown} onChange={e => { setCardUnknown(e.target.checked); if (!manualRarity.current) setRarity(e.target.checked ? 'unknown' : suggestRarity(card)) }} />卡號未知（確實有出卡，但忘記編號）</label>
-        {cardUnknown && <p className="hint">這張卡會保留實際出卡位置；來源仍請依實際情況選擇。</p>}
-        <div className="prefix-tools">{versionPrefix(prefix) && <button type="button" disabled={cardUnknown} className="prefix-chip" onClick={() => { changeCard(applyCardPrefix(card, versionPrefix(prefix))); input.current?.focus() }}><Icon name="plus" size={14} />{versionPrefix(prefix)} 帶入</button>}
+        <div className="prefix-tools">
+          {versionPrefix(prefix) && <button type="button" disabled={cardUnknown} className="prefix-chip" onClick={() => { changeCard(applyCardPrefix(card, versionPrefix(prefix))); input.current?.focus() }}><Icon name="plus" size={14} />{versionPrefix(prefix)} 帶入</button>}
           <details className="prefix-custom"><summary>自訂前綴</summary><label>前綴文字<input value={prefix} maxLength={17} placeholder="例如 AP6-" onChange={e => setPrefix(e.target.value)} /></label></details>
+          <label className="inline-check unknown-card-toggle"><input type="checkbox" checked={cardUnknown} onChange={e => { setCardUnknown(e.target.checked); if (!manualRarity.current) setRarity(e.target.checked ? 'unknown' : suggestRarity(card)) }} />卡號未知</label>
         </div>
-        <p className="muted input-hint">點選快捷才帶入前綴，完整卡號保留原樣。</p>
+        {cardUnknown && <p className="hint">這張卡會保留實際出卡位置；來源仍請依實際情況選擇。</p>}
         {!cardUnknown && /p\s*$/i.test(card) && <p className="hint">P 字尾提示：可能是簽名卡，仍可手動修改。</p>}
         <RarityPicker rarity={rarity} onChange={value => { manualRarity.current = true; setRarity(value) }} disabled={busy} />
         <div className="record-submit"><button className="primary save-draw" disabled={(!cardUnknown && !card.trim()) || busy || side === null}><Icon name="plus" />{busy ? '儲存處理中…' : side === null ? '選擇來源後儲存' : `儲存${side === 'unknown' ? '來源不明' : side === 'left' ? '左卡匣' : '右卡匣'}出卡`}</button>
-          <small>{side === null ? '先選來源，不確定時可選「來源不明」。' : '儲存後清空卡號與來源，準備記錄下一張。'}</small></div>
+</div>
       </div>
     </fieldset></form>
     {feedback}

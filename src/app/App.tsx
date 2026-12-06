@@ -78,9 +78,11 @@ export function App({ email, onLogout, repo = repository }: { email: string; onL
     finally { setLoggingOut(false) }
   }
   const feedback = <SaveStatus message={commands.message} error={commands.error} loading={loading} sending={commands.sending} needsRetry={commands.needsRetry} retry={commands.retry} refresh={() => void refresh().catch(() => {})} refreshDisabled={commands.busy || exporting || loading} />
-  return <>
-    <header className="page-header"><a className="brand" href="#main-content" aria-label="Card Research"><span className="brand-mark"><Icon name="cards" size={29} /></span><div><h1>Card Research</h1><p>我的卡片收藏手帳</p></div></a><div className="account-area"><span title={email}>{email}</span><button className="icon-button" aria-label="登出" title="登出" disabled={commands.busy || exporting || loggingOut} onClick={() => void logout()}><Icon name="logout" /></button></div></header>
-    <nav className="tabs" aria-label="主要功能">{tabs.map(({ value, label, icon }) => <button key={value} disabled={commands.busy || exporting} aria-pressed={tab === value} className={tab === value ? 'selected' : ''} onClick={() => { if (value !== tab && canLeave()) { setTab(value); setDirty(false) } }}><Icon name={icon} size={21} /><span>{label}</span></button>)}</nav>
+  return <div className={`app-shell app-${tab}`}>
+    <div className="app-header">
+      <header className="page-header"><a className="brand" href="#main-content" aria-label="Card Research"><span className="brand-mark"><Icon name="cards" size={20} /></span><h1>Card Research</h1></a><div className="account-area"><span title={email}>{email}</span><button className="icon-button" aria-label="登出" title="登出" disabled={commands.busy || exporting || loggingOut} onClick={() => void logout()}><Icon name="logout" /></button></div></header>
+      <nav className="tabs" aria-label="主要功能">{tabs.map(({ value, label, icon }) => <button key={value} disabled={commands.busy || exporting} aria-pressed={tab === value} className={tab === value ? 'selected' : ''} onClick={() => { if (value !== tab && canLeave()) { setTab(value); setDirty(false) } }}><Icon name={icon} size={21} /><span>{label}</span></button>)}</nav>
+    </div>
     <main className="page-main" id="main-content">
       {(loadError || authError) && <div role="alert" className="error"><p>{loadError || authError}</p>{loadError && <p>暫時無法更新紀錄，請確認連線後按重新讀取。畫面可能是上次讀取的資料。</p>}</div>}
       {tab !== 'record' && feedback}
@@ -91,6 +93,5 @@ export function App({ email, onLogout, repo = repository }: { email: string; onL
         <History data={data} mutate={commands.mutate} busy={busy} />
       </>}
     </main>
-    <footer>Card Research <span>✧</span> 收藏每張卡，也留下每次相遇。</footer>
-  </>
+  </div>
 }
