@@ -310,6 +310,14 @@ test('mobile-first recording: recent order, responsive navigation, keyboard, pre
       }
       await recent.click()
     }
+    await page.setViewportSize({ width: 390, height: 844 })
+    const start = page.getByRole('button', { name: '開始抽卡', exact: true })
+    await start.click()
+    const startDialog = page.getByRole('dialog', { name: '開始抽卡' })
+    await startDialog.getByLabel('場次名稱').fill('週末抽卡紀錄')
+    await page.screenshot({ path: testInfo.outputPath('390-start-session.png') })
+    await startDialog.getByRole('button', { name: '關閉' }).click()
+
     // A short viewport reproduces the available height with a software keyboard.
     await page.setViewportSize({ width: 390, height: 420 })
     await page.getByRole('button', { name: 'AP6- 帶入', exact: true }).click()
@@ -321,6 +329,9 @@ test('mobile-first recording: recent order, responsive navigation, keyboard, pre
     const save = page.getByRole('button', { name: '儲存左卡匣出卡', exact: true })
     await save.scrollIntoViewIfNeeded()
     await expect(save).toBeInViewport({ ratio: 1 })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator('.draw-entry').screenshot({ path: testInfo.outputPath('390-quick-entry.png') })
+    await page.setViewportSize({ width: 390, height: 420 })
     await save.click()
     await expect(page.getByLabel('卡片編號', { exact: true })).toHaveValue('')
     await page.setViewportSize({ width: 390, height: 844 })
@@ -328,6 +339,12 @@ test('mobile-first recording: recent order, responsive navigation, keyboard, pre
     await expect(page.getByRole('radio', { name: '左卡匣', exact: true })).not.toBeChecked()
     const saved = (await db.query<Draw>('select * from public.draws where draw_index = 5')).rows[0]
     expect(saved).toMatchObject({ card_number: 'AP6-14P', rarity: 'four_star', side: 'left' })
+    const savedRow = page.locator(`[data-draw-id="${saved.id}"]`)
+    await savedRow.locator('.card-menu > summary').click()
+    await savedRow.getByRole('button', { name: '修改', exact: true }).click()
+    await savedRow.screenshot({ path: testInfo.outputPath('390-edit-record.png') })
+    await savedRow.getByRole('button', { name: '取消修改', exact: true }).click()
+    await savedRow.locator('.card-menu > summary').click()
     await page.getByLabel('卡片編號', { exact: true }).fill('A06-001')
     await page.getByRole('button', { name: 'AP6- 帶入', exact: true }).click()
     await expect(page.getByLabel('卡片編號', { exact: true })).toHaveValue('A06-001')
@@ -360,6 +377,10 @@ test('mobile-first recording: recent order, responsive navigation, keyboard, pre
     await expect(status).toContainText('已結束')
     await expect(page.getByRole('heading', { name: '快速出卡紀錄', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: '開始抽卡', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: '歷史紀錄', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '匯出我的資料' })).toBeVisible()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.screenshot({ path: testInfo.outputPath('390-history-export.png') })
   } finally { await db.close() }
 })
 
