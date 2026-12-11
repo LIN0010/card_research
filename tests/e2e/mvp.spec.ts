@@ -18,6 +18,7 @@ async function attachDatabase(page: Page, loseFirstAppendResponse = false, optio
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [USER])
   await options.beforeUpgrade?.(db)
   await db.exec(readFileSync(new URL('../../supabase/migrations/202611210001_permanent_delete_unknown_cards.sql', import.meta.url), 'utf8'))
+  await db.exec(readFileSync(new URL('../../supabase/migrations/202612110001_backdate_draws.sql', import.meta.url), 'utf8'))
   await db.exec('set role authenticated')
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [USER])
   const token = `${Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: USER, role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.test-signature`
@@ -34,7 +35,7 @@ async function attachDatabase(page: Page, loseFirstAppendResponse = false, optio
       if (url.pathname === '/rest/v1/rpc/apply_command') {
         const body = route.request().postDataJSON()
         const response = await db.query<{ value: unknown }>('select public.apply_command($1::uuid,$2,$3::jsonb) as value', [body.p_operation_id, body.p_action, JSON.stringify(body.p_payload)])
-        if (loseFirstAppendResponse && body.p_action === 'append_draw') {
+        if (loseFirstAppendResponse && ['append_draw', 'append_backdated_draw'].includes(body.p_action)) {
           loseFirstAppendResponse = false
           await route.abort('connectionfailed'); return
         }
@@ -577,5 +578,93 @@ test('legacy soft-deleted data survives upgrade until the owner confirms cleanup
     await page.getByRole('button', { name: '歷史紀錄', exact: true }).click()
     await expect(page.getByRole('button', { name: '永久清理舊撤銷紀錄', exact: true })).toHaveCount(0)
     await expect(page.locator('.card-number')).toHaveText(['KEEP-ACTIVE'])
+  } finally { await db.close() }
+})
+
+test('backdating in Taipei preserves order, audit timestamps and retry behavior', async ({ page }, testInfo) => {
+  const db = await attachDatabase(page, true)
+  async function command(action: string, payload: object) {
+    return (await db.query<{ value: Draw }>('select public.apply_command($1::uuid,$2,$3::jsonb) as value',
+      [randomUUID(), action, JSON.stringify(payload)])).rows[0].value
+  }
+  try {
+    const store = await command('create_store', { name: '星光卡片小舖', location: '台北市' })
+    const machine = await command('create_machine', { store_id: store.id, machine_name: '店內左台', game_version: 'AP6' })
+    const segment = await command('create_segment', { machine_id: machine.id, label: '週末抽卡紀錄' })
+    const game = (await db.query<{ id: string }>('select id from public.games where segment_id=$1', [segment.id])).rows[0]
+    const drawPayload = { segment_id: segment.id, game_id: game.id, side: 'left', rarity: 'normal' }
+    const original = await command('append_draw', { ...drawPayload, id: randomUUID(), card_number: 'AP6-001' })
+
+    for (const [time, error] of [
+      ['2001-02-29T13:00', /日期或時間無效/],
+      ['2000-01-02T13:00Z', /格式/],
+      [null, /格式/],
+      ['9999-01-02T13:00', /不可晚於現在/],
+    ] as const) {
+      await expect(command('append_backdated_draw', { ...drawPayload, id: randomUUID(), card_number: 'bad', drawn_at_taipei: time })).rejects.toThrow(error)
+    }
+    const foreignOwner = randomUUID()
+    await db.exec('reset role')
+    await db.query('insert into auth.users values($1)', [foreignOwner])
+    await db.exec('set role authenticated')
+    await db.query("select set_config('request.jwt.claim.sub',$1,false)", [foreignOwner])
+    await expect(command('append_backdated_draw', { ...drawPayload, id: randomUUID(), card_number: 'bad', drawn_at_taipei: '2000-01-02T00:15' })).rejects.toThrow(/沒有權限/)
+    await db.query("select set_config('request.jwt.claim.sub',$1,false)", [USER])
+
+    await page.goto('/')
+    await login(page)
+    await expect(page.getByRole('radio', { name: '即時記錄' })).toBeChecked()
+    await expect(page.getByLabel('抽卡日期', { exact: true })).toHaveCount(0)
+    await page.locator('.draw-time-mode').evaluate(element => element.scrollIntoView({ block: 'center' }))
+    await page.screenshot({ path: testInfo.outputPath('390-live-entry.png'), animations: 'disabled' })
+    await page.getByRole('radio', { name: '補登', exact: true }).check()
+    const date = page.getByLabel('抽卡日期', { exact: true })
+    const time = page.getByLabel('抽卡時間', { exact: true })
+    await date.fill('9999-01-02')
+    await time.fill('00:15')
+    expect(await date.evaluate(input => (input as HTMLInputElement).validity.rangeOverflow)).toBe(true)
+    await date.fill('2000-01-02')
+    await page.getByLabel('卡片編號', { exact: true }).fill('AP6-049')
+    await page.getByRole('radio', { name: '左卡匣', exact: true }).check()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.locator('.draw-time-mode').evaluate(element => element.scrollIntoView({ block: 'center' }))
+    await page.screenshot({ path: testInfo.outputPath('390-backdated-entry.png'), animations: 'disabled' })
+    await page.getByRole('button', { name: '儲存左卡匣出卡', exact: true }).click()
+    await expect(page.getByRole('button', { name: '重試確認儲存' })).toBeVisible()
+    await expect(date).toHaveValue('2000-01-02')
+    await expect(time).toHaveValue('00:15')
+    await page.getByRole('button', { name: '重試確認儲存' }).click()
+    await expect(page.getByLabel('卡片編號', { exact: true })).toHaveValue('')
+    await expect(date).toHaveValue('2000-01-02')
+    await expect(time).toHaveValue('00:15')
+    await draw(page, '左卡匣', 'AP6-022')
+    await page.getByRole('radio', { name: '即時記錄' }).check()
+    await expect(date).toHaveCount(0)
+    await draw(page, '右卡匣', 'AP6-030')
+
+    const rows = (await db.query<Draw>('select * from public.draws order by draw_index')).rows
+    expect(rows.map(row => row.draw_index)).toEqual([1, 2, 3, 4])
+    expect(rows.map(row => row.side_index)).toEqual([1, 2, 3, 1])
+    expect(rows.slice(0, 3).map(row => row.cartridge_id)).toEqual(Array(3).fill(original.cartridge_id))
+    expect(rows.every(row => row.game_id === game.id && row.owner_id === USER)).toBe(true)
+    const iso = (value: string) => new Date(value).toISOString()
+    expect(iso(rows[0].recorded_at)).toBe(iso(original.recorded_at))
+    expect(rows.slice(1, 3).map(row => iso(row.recorded_at))).toEqual(Array(2).fill('2000-01-01T16:15:00.000Z'))
+    expect(iso(rows[1].created_at)).toBe(iso(rows[1].updated_at))
+    expect(new Date(rows[1].created_at).getTime()).toBeGreaterThan(new Date(rows[1].recorded_at).getTime())
+    expect(iso(rows[3].recorded_at)).toBe(iso(rows[3].created_at))
+    const audit = (await db.query<{ new_data: Draw }>(
+      "select new_data from public.audit_events where action='append_draw' and entity_id=$1", [rows[1].id])).rows
+    expect(audit).toHaveLength(1)
+    expect(iso(audit[0].new_data.recorded_at)).toBe(iso(rows[1].recorded_at))
+    await expect(command('update_draw', { ...drawPayload, id: rows[1].id, revision: 1, card_number: 'AP6-049', drawn_at_taipei: '2001-01-02T00:15' })).rejects.toThrow(/只能在補登新紀錄/)
+    await command('update_draw', { ...drawPayload, id: rows[1].id, revision: 1, card_number: 'AP6-049B' })
+    const edited = (await db.query<Draw>('select * from public.draws where id=$1', [rows[1].id])).rows[0]
+    expect(edited).toMatchObject({ recorded_at: rows[1].recorded_at, created_at: rows[1].created_at, draw_index: 2, side_index: 2, revision: 2 })
+    await page.getByRole('button', { name: '歷史紀錄', exact: true }).click()
+    await page.getByRole('button', { name: '重新讀取' }).click()
+    const historyRow = page.locator(`[data-draw-id="${edited.id}"]`)
+    await expect(historyRow.locator('time')).toHaveText(/2000.*1.*2.*00:15/)
+    await historyRow.screenshot({ path: testInfo.outputPath('390-backdated-history.png'), animations: 'disabled' })
   } finally { await db.close() }
 })

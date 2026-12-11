@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { SourceFields } from '../../components/FormFields'
+import { formatDrawTime } from '../../lib/drawTime'
 import { Icon } from '../../components/Icon'
 import { cardLabel, orderedDraws } from '../../lib/sequences'
 import { drawAuditHistory } from '../../lib/audit'
@@ -48,7 +49,7 @@ export function DrawList({ draws, data, mutate, busy, context = false, compact =
       {d.side !== d.recorded_side && <p className="hint source-correction">來源已修正：{sideLabels[d.recorded_side]} → {sideLabels[d.side]}；清單依修正後來源排列。</p>}
       <small>原始側序：{d.side_index == null ? '來源不明' : `${sideLabels[d.recorded_side]}批次 ${originalBatch?.batch_index} #${d.side_index}`}（僅供稽核）
         {batch && ` · 目前歸屬${sideLabels[d.side]}批次 ${batch.batch_index}（${batch.certainty === 'confirmed' ? '已確認' : '不確定'}）`}</small>
-      <small>{new Date(d.recorded_at).toLocaleString('zh-TW')}</small>
+      <small>抽卡時間（台灣） <time dateTime={d.recorded_at}>{formatDrawTime(d.recorded_at)}</time></small>
     </>
     const audit = <details className="audit"><summary>操作紀錄（{events.length}）</summary><ul>{events.map(e => <li key={e.id}>
       {new Date(e.created_at).toLocaleString('zh-TW')} · {actionNames[e.action] ?? e.action}

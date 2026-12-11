@@ -319,3 +319,14 @@ footer span { color: #b9a2ce; padding-inline: .4rem; }
 .legacy-cleanup h3 { font-size: .9rem; }
 .legacy-cleanup p { font-size: .78rem; color: #956d79; margin: .5rem 0 .8rem; }
 .legacy-cleanup button { color: #9b6577; border-color: #dcb8c4; }
+
+.draw-time-mode { margin-top: 1rem; }
+.draw-time-mode legend { margin-bottom: .4rem; }
+.draw-time-options, .draw-time-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+.draw-time-options label, .draw-time-fields label { margin-bottom: 0; }
+.draw-time-mode .muted { margin-block: .5rem; }
+.draw-time-fields input { min-width: 0; max-width: 100%; }

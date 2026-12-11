@@ -2,14 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
-import { migrations } from '../../scripts/deploy/plan.mjs'
+import { baselineVersions, migrations } from '../../scripts/deploy/plan.mjs'
 
 test('read-only probe proves exact CRLF hashes and inventories the official Studio RLS binding',async () => {
   const db = new PGlite()
   try {
     await db.exec(`create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key);
       create function auth.uid() returns uuid language sql as $$select null::uuid$$;`)
-    for (const migration of migrations()) await db.exec(migration.sql.replaceAll('\n','\r\n'))
+    for (const migration of migrations().filter(item => baselineVersions.includes(item.version))) await db.exec(migration.sql.replaceAll('\n','\r\n'))
     await db.exec(readFileSync('tests/fixtures/supabase-auto-rls.sql','utf8'))
     const probe = async () => (await db.exec(readFileSync('docs/diagnostics/verify-function-format.sql','utf8')))
       .flatMap(result => result.rows).find(row => row.readonly_verification).readonly_verification
