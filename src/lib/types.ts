@@ -21,7 +21,7 @@ export interface AuditEvent extends Owned {
 }
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 export type Payload = Record<string, Json | undefined>
-export type CommandAction = 'create_store' | 'update_store' | 'create_machine' | 'update_machine' | 'create_segment' | 'start_game' | 'close_segment' | 'replace_cartridge' | 'append_draw' | 'update_draw' | 'delete_draw' | 'purge_legacy_voids'
+export type CommandAction = 'create_store' | 'update_store' | 'create_machine' | 'update_machine' | 'create_segment' | 'start_game' | 'close_segment' | 'replace_cartridge' | 'append_draw' | 'append_backdated_draw' | 'update_draw' | 'delete_draw' | 'purge_legacy_voids'
 export interface DataSet { stores: Store[]; machines: Machine[]; observation_segments: Segment[]; games: Game[]; cartridges: Cartridge[]; draws: Draw[]; audit_events: AuditEvent[] }
 export const emptyData = (): DataSet => ({ stores: [], machines: [], observation_segments: [], games: [], cartridges: [], draws: [], audit_events: [] })
 type Table<Row> = { Row: { [K in keyof Row]: Row[K] }; Insert: never; Update: never; Relationships: [] }

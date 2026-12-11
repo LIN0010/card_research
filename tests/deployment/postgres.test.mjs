@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import pg from 'pg'
-import { migrations } from '../../scripts/deploy/plan.mjs'
+import { baselineVersions, migrations } from '../../scripts/deploy/plan.mjs'
 import { catalog, assertCatalog, expectedCatalog, history, readCatalog } from '../../scripts/deploy/catalog.mjs'
 import { withLock } from '../../scripts/deploy/production.mjs'
 import { collectDiagnostics } from '../../scripts/deploy/function-diagnostics.mjs'
@@ -35,11 +35,24 @@ test('real PostgreSQL + Supabase CLI: baseline verification, history-only repair
     await db.query(`create schema auth; create table auth.users(id uuid primary key);
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;`)
     const local = migrations()
-    for (const migration of local) await db.query(migration.sql)
+    for (const migration of local.filter(item => baselineVersions.includes(item.version))) await db.query(migration.sql)
+    const definitions = () => db.query(`select pg_get_functiondef(p.oid) as definition from pg_proc p
+      join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private')`)
+    const manuallyAppliedDefinitions = new Set((await definitions()).rows.map(row => row.definition))
     const user = randomUUID()
     await db.query('insert into auth.users values($1)',[user])
     await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user])
-    await db.query("select public.apply_command($1,'create_store',$2::jsonb)",[randomUUID(),JSON.stringify({ name: 'Keep existing data',location: 'Test only' })])
+    async function command(action, payload) {
+      return (await db.query('select public.apply_command($1,$2,$3::jsonb) as value',
+        [randomUUID(),action,JSON.stringify(payload)])).rows[0].value
+    }
+    const store = await command('create_store',{ name: 'Keep existing data',location: 'Test only' })
+    const machine = await command('create_machine',{ store_id: store.id,machine_name: 'Test machine',game_version: 'AP6' })
+    const segment = await command('create_segment',{ machine_id: machine.id,label: 'Existing session' })
+    const game = (await db.query('select id from public.games where segment_id=$1',[segment.id])).rows[0]
+    const draw = await command('append_draw',{ id: randomUUID(),segment_id: segment.id,game_id: game.id,side: 'left',card_number: '001',rarity: 'normal' })
+    for (const migration of local.filter(item => !baselineVersions.includes(item.version))) await db.query(migration.sql)
+    assert.deepEqual((await db.query('select to_jsonb(d) as value from public.draws d where id=$1',[draw.id])).rows[0].value,draw)
     const before = (await db.query('select * from public.stores')).rows
     const expected = await expectedCatalog(local)
     assertCatalog(expected,await readCatalog(db))
@@ -83,9 +96,9 @@ test('real PostgreSQL + Supabase CLI: baseline verification, history-only repair
     }
     // Reproduce the user-confirmed server shape in this disposable database:
     // CRLF application bodies plus the pinned official platform event trigger.
-    const definitions = await db.query(`select pg_get_functiondef(p.oid) as definition from pg_proc p
-      join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private')`)
-    for (const row of definitions.rows) await db.query(row.definition.replaceAll('\n','\r\n'))
+    for (const row of (await definitions()).rows) {
+      if (manuallyAppliedDefinitions.has(row.definition)) await db.query(row.definition.replaceAll('\n','\r\n'))
+    }
     await db.query(readFileSync('tests/fixtures/supabase-auto-rls.sql','utf8'))
     assertCatalog(current,await readCatalog(db))
     await db.query('begin')
