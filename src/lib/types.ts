@@ -7,7 +7,7 @@ export interface Owned { id: string; owner_id: string; created_at: string }
 export interface Store extends Owned { name: string; location: string }
 export interface Machine extends Owned { store_id: string; machine_name: string; game_version: string }
 export interface Segment extends Owned { machine_id: string; game_version: string; label: string; notes: string; started_at: string; ended_at: string | null; last_draw_index: number }
-export interface Game extends Owned { segment_id: string; game_index: number; started_at: string; ended_at: string | null }
+export interface Game extends Owned { cleared_at?: string | null; original_game_index?: number | null; segment_id: string; game_index: number; started_at: string; ended_at: string | null }
 export interface Cartridge extends Owned { segment_id: string; side: 'left' | 'right'; batch_index: number; starts_at_index: number; last_side_index: number; certainty: Certainty; note: string }
 export interface Draw extends Owned {
   segment_id: string; game_id: string; draw_index: number; side: Side; cartridge_id: string | null
@@ -21,7 +21,7 @@ export interface AuditEvent extends Owned {
 }
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 export type Payload = Record<string, Json | undefined>
-export type CommandAction = 'create_store' | 'update_store' | 'create_machine' | 'update_machine' | 'create_segment' | 'start_game' | 'close_segment' | 'replace_cartridge' | 'append_draw' | 'append_backdated_draw' | 'update_draw' | 'delete_draw' | 'purge_legacy_voids'
+export type CommandAction = 'create_store' | 'update_store' | 'create_machine' | 'update_machine' | 'create_segment' | 'start_game' | 'close_segment' | 'replace_cartridge' | 'append_draw' | 'append_backdated_draw' | 'update_draw' | 'delete_game' | 'delete_segment' | 'delete_draw' | 'purge_legacy_voids'
 export interface DataSet { stores: Store[]; machines: Machine[]; observation_segments: Segment[]; games: Game[]; cartridges: Cartridge[]; draws: Draw[]; audit_events: AuditEvent[] }
 export const emptyData = (): DataSet => ({ stores: [], machines: [], observation_segments: [], games: [], cartridges: [], draws: [], audit_events: [] })
 type Table<Row> = { Row: { [K in keyof Row]: Row[K] }; Insert: never; Update: never; Relationships: [] }

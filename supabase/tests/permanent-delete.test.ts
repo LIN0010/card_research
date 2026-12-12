@@ -44,6 +44,8 @@ beforeAll(async () => {
   const legacy = await append(f, { card_number: 'OLD-SECRET' })
   await command('void_draw', { segment_id: f.segment.id, id: legacy.row.id, revision: 1 })
   await db.exec(upgradeSql)
+  await db.exec(readFileSync(new URL('../migrations/202612110001_backdate_draws.sql', import.meta.url), 'utf8'))
+  await db.exec(readFileSync(new URL('../migrations/202612120001_history_management.sql', import.meta.url), 'utf8'))
   expect((await db.query('select * from public.draws')).rows).toHaveLength(2)
   expect((await db.query<any>('select * from public.draws where id=$1', [active.row.id])).rows[0].card_number).toBe('AP6-049')
   expect((await db.query<any>('select * from public.draws where id=$1', [legacy.row.id])).rows[0].deleted_at).toBeTruthy()
@@ -185,4 +187,45 @@ it('preserves account deletion cascades without retaining tombstones for deleted
     expect((await db.query('select * from app_private.operations where owner_id=$1', [user])).rows).toHaveLength(0)
   })
   await setUser(A)
+})
+
+it('rolls back partial deletion and shifts multiple games without rewriting observations', async () => {
+  const f = await fixture()
+  const segment_id = f.segment.id
+  const deleted = await append(f)
+  const second = await command('start_game', { segment_id })
+  const kept = await append(f, { game_id: second.id, side: 'right' })
+  const third = await command('start_game', { segment_id })
+  await command('close_segment', { segment_id })
+  const batches = (await db.query<{ id: string; batch_index: number }>('select * from cartridges')).rows
+  const payload = {
+    segment_id, game_id: f.game.id, mode: 'shift', confirmed: true, closed: true,
+    games: [f.game.id, second.id, third.id], draws: { [deleted.row.id]: 1 },
+    batches: Object.fromEntries(batches.map(c => [c.id, c.batch_index])),
+  }
+  await setUser(B)
+  await expect(command('delete_game', payload)).rejects.toThrow('沒有權限')
+  await setUser()
+  await expect(command('delete_segment', payload)).rejects.toThrow('再次確認')
+  await expect(command('delete_game', { ...payload, batches: {} })).rejects.toThrow('資料已變動')
+  await admin(() => db.exec(`create function fail_game_delete() returns trigger language plpgsql as $$
+    begin raise exception 'test rollback'; end $$;
+    create trigger fail_game_delete before delete on games for each row execute function fail_game_delete();`))
+  const op = randomUUID()
+  await expect(command('delete_game', payload, op)).rejects.toThrow('test rollback')
+  await admin(() => db.exec('drop trigger fail_game_delete on games; drop function fail_game_delete();'))
+  expect((await db.query('select id from draws')).rows).toHaveLength(2)
+  expect(await command('append_draw', deleted.payload, deleted.op)).toEqual(deleted.row)
+  const result = await command('delete_game', payload, op)
+  expect(await command('delete_game', payload, op)).toEqual(result)
+  await expect(command('delete_game', { ...payload, mode: 'clear' }, op)).rejects.toThrow('不同內容')
+  expect(await command('append_draw', deleted.payload, deleted.op)).toEqual({ id: deleted.row.id, deleted: true })
+  expect((await db.query('select id,game_index,original_game_index from games order by game_index')).rows).toEqual([
+    { id: second.id, game_index: 1, original_game_index: 2 },
+    { id: third.id, game_index: 2, original_game_index: 3 },
+  ])
+  expect((await db.query('select to_jsonb(d) as value from draws d')).rows).toEqual([{ value: kept.row }])
+  expect((await db.query('select * from cartridges')).rows).toEqual(batches)
+  await command('delete_game', { ...payload, game_id: third.id, mode: 'last', games: [second.id, third.id], draws: {} })
+  expect((await db.query('select id from games where ended_at is null')).rows).toHaveLength(0)
 })

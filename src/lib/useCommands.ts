@@ -17,7 +17,7 @@ export function useCommands(repo: Repository, refresh: () => Promise<void>) {
 
   async function send(pending: Pending) {
     if (inFlight.current) return
-    const removing = pending.action === 'delete_draw' || pending.action === 'purge_legacy_voids'
+    const removing = pending.action === 'delete_game' || pending.action === 'delete_segment' || pending.action === 'delete_draw' || pending.action === 'purge_legacy_voids'
     inFlight.current = true; setSending(true); setNeedsRetry(false); setError(''); setMessage(removing ? '永久刪除中…' : '儲存中…')
     try {
       const result = await repo.command(pending.id, pending.action, pending.payload)
