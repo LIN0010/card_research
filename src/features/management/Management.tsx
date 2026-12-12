@@ -1,12 +1,16 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import type { DataSet, Machine, Store } from '../../lib/types'
 import type { Mutate } from '../../lib/useCommands'
 import { findPotentialDuplicateStore, storeLabel, storeLocation } from '../../lib/storeLabels'
+
+// Add new releases at the front. The shortcut menu only shows the first three.
+const gameVersions = ['APR1', 'AP6', 'AP5']
 
 interface Props { data: DataSet; mutate: Mutate; busy: boolean; onMachine: (id: string) => void }
 export function Management({ data, mutate, busy, onMachine }: Props) {
   const [storeEdit, setStoreEdit] = useState<Store | null>(null)
   const [machineEdit, setMachineEdit] = useState<Machine | null>(null)
+  const gameVersionInput = useRef<HTMLInputElement>(null)
   async function saveStore(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form = event.currentTarget; const values = new FormData(form)
     const name = String(values.get('name'))
@@ -46,7 +50,14 @@ export function Management({ data, mutate, busy, onMachine }: Props) {
         {!machineEdit ? <label>所屬店家<select name="store_id" required defaultValue={data.stores[0]?.id}>{data.stores.map(s => <option key={s.id} value={s.id}>{storeLabel(s)}</option>)}</select></label>
           : <p className="muted mb-3">所屬店家：{storeLabel(data.stores.find(s => s.id === machineEdit.store_id))}</p>}
         <label>機台名稱<input name="machine_name" placeholder="例如：店內左台" required maxLength={100} defaultValue={machineEdit?.machine_name} /></label>
-        <label>遊戲版本<input name="game_version" placeholder="例如：AP6" required maxLength={100} defaultValue={machineEdit?.game_version} /></label>
+        <label>遊戲版本帶入<select value="" onChange={event => {
+          const version = event.target.value
+          if (version && gameVersionInput.current) gameVersionInput.current.value = version
+        }}>
+          <option value="">選擇近期版本</option>
+          {gameVersions.slice(0, 3).map(version => <option key={version} value={version}>{version}</option>)}
+        </select></label>
+        <label>遊戲版本<input ref={gameVersionInput} name="game_version" placeholder="例如：APR1" required maxLength={100} defaultValue={machineEdit?.game_version} /></label>
         <div className="actions"><button className="primary">{machineEdit ? '儲存機台' : '新增機台'}</button>{machineEdit && <button type="button" onClick={() => setMachineEdit(null)}>取消</button>}</div>
       </fieldset></form>
     </section>
