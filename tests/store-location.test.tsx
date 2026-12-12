@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import '@testing-library/jest-dom/vitest'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -96,20 +96,20 @@ it('offers only the three latest version shortcuts and preserves an existing old
   const data = fixture()
   data.machines = [{ ...data.machines[0], game_version: 'AP4' }]
   render(<Management data={data} mutate={mutate} busy={false} onMachine={vi.fn()} />)
-  const shortcuts = screen.getByRole<HTMLSelectElement>('combobox', { name: '遊戲版本帶入' })
-  expect(Array.from(shortcuts.options, option => option.value)).toEqual(['', 'APR1', 'AP6', 'AP5'])
+  const shortcuts = () => screen.getByRole<HTMLSelectElement>('combobox', { name: '遊戲版本帶入' })
+  expect(Array.from(shortcuts().options, option => option.value)).toEqual(['', 'APR1', 'AP6', 'AP5'])
 
-  await user.click(screen.getByText('AP4', { exact: true }).closest('li')!.querySelector('button')!)
+  await user.click(within(screen.getByText('AP4', { exact: true }).closest('li')!).getByRole('button', { name: '編輯' }))
   const version = screen.getByRole('textbox', { name: '遊戲版本' })
   expect(version).toHaveValue('AP4')
-  await user.selectOptions(shortcuts, 'APR1')
+  await user.selectOptions(shortcuts(), 'APR1')
   expect(version).toHaveValue('APR1')
   expect(mutate).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: '取消' }))
   expect(screen.getByText('AP4', { exact: true })).toBeVisible()
   expect(screen.getByRole('textbox', { name: '遊戲版本' })).toHaveValue('')
   await user.type(screen.getByLabelText('機台名稱'), '新機台')
-  await user.selectOptions(screen.getByRole('combobox', { name: '遊戲版本帶入' }), 'APR1')
+  await user.selectOptions(shortcuts(), 'APR1')
   await user.click(screen.getByRole('button', { name: '新增機台' }))
   expect(mutate).toHaveBeenCalledExactlyOnceWith('create_machine', expect.objectContaining({ game_version: 'APR1' }))
   expect(screen.getByRole('textbox', { name: '遊戲版本' })).toHaveValue('')
