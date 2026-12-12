@@ -46,6 +46,7 @@ beforeAll(async () => {
   await db.exec(upgradeSql)
   await db.exec(readFileSync(new URL('../migrations/202612110001_backdate_draws.sql', import.meta.url), 'utf8'))
   await db.exec(readFileSync(new URL('../migrations/202612120001_history_management.sql', import.meta.url), 'utf8'))
+  await db.exec(readFileSync(new URL('../migrations/202612120002_cleared_game_tail.sql', import.meta.url), 'utf8'))
   expect((await db.query('select * from public.draws')).rows).toHaveLength(2)
   expect((await db.query<any>('select * from public.draws where id=$1', [active.row.id])).rows[0].card_number).toBe('AP6-049')
   expect((await db.query<any>('select * from public.draws where id=$1', [legacy.row.id])).rows[0].deleted_at).toBeTruthy()
@@ -228,4 +229,76 @@ it('rolls back partial deletion and shifts multiple games without rewriting obse
   expect((await db.query('select * from cartridges')).rows).toEqual(batches)
   await command('delete_game', { ...payload, game_id: third.id, mode: 'last', games: [second.id, third.id], draws: {} })
   expect((await db.query('select id from games where ended_at is null')).rows).toHaveLength(0)
+})
+
+async function tailFixture(count: number, cleared: number[]) {
+  const f = await fixture()
+  const segment_id = f.segment.id
+  const games = [f.game.id]
+  const first = await append(f)
+  await command('replace_cartridge', { segment_id, side: 'right', certainty: 'confirmed' })
+  while (games.length < count) games.push((await command('start_game', { segment_id })).id)
+  const last = await append(f, { game_id: games.at(-1), side: 'right' })
+  const batches = (await db.query<{ id: string; batch_index: number }>('select * from cartridges order by id')).rows
+  const scope = { segment_id, games, confirmed: true, closed: false,
+    batches: Object.fromEntries(batches.map(c => [c.id, c.batch_index])) }
+  for (const index of cleared) {
+    await command('delete_game', { ...scope, mode: 'clear', game_id: games[index - 1],
+      draws: index === 1 ? { [first.row.id]: 1 } : {} })
+  }
+  const payload = { ...scope, game_id: games.at(-1), draws: { [last.row.id]: 1 },
+    mode: 'last_with_cleared', cleared_before: cleared.map(index => games[index - 1]) }
+  return { f, games, first, last, batches, payload }
+}
+
+it('keeps cleared games on explicit last-only deletion and blocks both draw modes until a new game starts', async () => {
+  const { f, games, payload } = await tailFixture(4, [2, 3])
+  await expect(command('delete_game', { ...payload, mode: 'last', cleared_before: [] })).rejects.toThrow('已變動')
+  await command('delete_game', { ...payload, mode: 'last' })
+  expect((await db.query('select id from games where cleared_at is not null order by game_index')).rows)
+    .toEqual([{ id: games[1] }, { id: games[2] }])
+  await expect(append(f, { game_id: games[2] })).rejects.toThrow('開始新的一局')
+  await expect(command('append_backdated_draw', { segment_id: f.segment.id, game_id: games[2], id: randomUUID(),
+    side: 'right', card_number: 'AP6-011', rarity: 'normal', drawn_at_taipei: '2020-01-01T00:10' })).rejects.toThrow('開始新的一局')
+  const next = await command('start_game', { segment_id: f.segment.id })
+  expect(next.game_index).toBe(4)
+  expect((await append(f, { game_id: next.id, side: 'right' })).row).toMatchObject({ draw_index: 3, side_index: 2 })
+})
+
+it('deletes only the confirmed contiguous tail, preserves observations and replays without touching new games', async () => {
+  const { f, first, payload, batches, games, last } = await tailFixture(4, [2, 3])
+  await setUser(B)
+  await expect(command('delete_game', payload)).rejects.toThrow('沒有權限')
+  await setUser()
+  await expect(command('delete_game', { ...payload, cleared_before: [games[2]] })).rejects.toThrow('已變動')
+  await expect(command('delete_game', { ...payload, draws: {} })).rejects.toThrow('已變動')
+  const op = randomUUID()
+  const result = await command('delete_game', payload, op)
+  expect((await db.query('select id,ended_at from games')).rows).toEqual([{ id: games[0], ended_at: null }])
+  expect((await db.query('select to_jsonb(d) as value from draws d')).rows).toEqual([{ value: first.row }])
+  expect((await db.query('select * from cartridges order by id')).rows).toEqual(batches)
+  expect((await db.query('select last_draw_index from observation_segments')).rows).toEqual([{ last_draw_index: 2 }])
+  expect(await command('append_draw', last.payload, last.op)).toEqual({ id: last.row.id, deleted: true })
+  const next = await command('start_game', { segment_id: f.segment.id })
+  expect(await command('delete_game', payload, op)).toEqual(result)
+  expect((await db.query('select id from games where game_index=2')).rows).toEqual([{ id: next.id }])
+})
+
+it('stops at an unmarked zero-card game and never skips across it', async () => {
+  const { payload, games } = await tailFixture(5, [2, 4])
+  await expect(command('delete_game', payload)).rejects.toThrow('已變動')
+  await command('delete_game', { ...payload, cleared_before: [games[3]] })
+  expect((await db.query('select id from games order by game_index')).rows).toEqual(games.slice(0, 3).map(id => ({ id })))
+})
+
+it('requires second confirmation when the tail covers the whole session and removes dependent rows together', async () => {
+  const { payload } = await tailFixture(3, [1, 2])
+  await expect(command('delete_game', payload)).rejects.toThrow('再次確認')
+  expect((await db.query('select id from games')).rows).toHaveLength(3)
+  expect((await db.query('select id from draws')).rows).toHaveLength(1)
+  expect(await command('delete_game', { ...payload, confirm_segment: true })).toMatchObject({ segment_removed: true })
+  for (const table of ['observation_segments', 'games', 'draws', 'cartridges']) {
+    expect((await db.query('select id from ' + table)).rows).toEqual([])
+  }
+  expect((await db.query("select id from audit_events where entity_type not in ('stores','machines')")).rows).toEqual([])
 })
