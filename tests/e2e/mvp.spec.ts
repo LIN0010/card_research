@@ -20,6 +20,7 @@ async function attachDatabase(page: Page, loseFirstAppendResponse = false, optio
   await db.exec(readFileSync(new URL('../../supabase/migrations/202611210001_permanent_delete_unknown_cards.sql', import.meta.url), 'utf8'))
   await db.exec(readFileSync(new URL('../../supabase/migrations/202612110001_backdate_draws.sql', import.meta.url), 'utf8'))
   await db.exec(readFileSync(new URL('../../supabase/migrations/202612120001_history_management.sql', import.meta.url), 'utf8'))
+  await db.exec(readFileSync(new URL('../../supabase/migrations/202612120002_cleared_game_tail.sql', import.meta.url), 'utf8'))
   await db.exec('set role authenticated')
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [USER])
   const token = `${Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: USER, role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.test-signature`
@@ -763,5 +764,69 @@ test('game history: clear, shift, resume, delete session and protect original ob
       expect((await db.query('select * from ' + table)).rows).toEqual([])
     }
     expect((await db.query<{ entity_id: string }>('select distinct entity_id from audit_events')).rows.map(row => row.entity_id).sort()).toEqual([store.id, machine.id].sort())
+  } finally { await db.close() }
+})
+
+test('cleared tail: choose scope, require a fresh game and allow cancelling whole-session removal', async ({ page }, info) => {
+  const db = await attachDatabase(page)
+  async function seed(action: string, payload: object) {
+    return (await db.query<{ value: { id: string } }>('select public.apply_command($1::uuid,$2,$3::jsonb) as value',
+      [randomUUID(), action, JSON.stringify(payload)])).rows[0].value
+  }
+  try {
+    const store = await seed('create_store', { name: '星光小舖', location: '台北' })
+    const machine = await seed('create_machine', { store_id: store.id, machine_name: '左台', game_version: 'AP6' })
+    const { id: segment_id } = await seed('create_segment', { machine_id: machine.id, label: '週末午後' })
+    await seed('start_game', { segment_id })
+    const last = await seed('start_game', { segment_id })
+    for (const side of ['left', 'right']) await seed('append_draw', {
+      segment_id, game_id: last.id, id: randomUUID(), side, card_number: 'AP6-019', rarity: 'normal',
+    })
+    await page.goto('/')
+    await login(page)
+    const history = page.getByRole('button', { name: '歷史紀錄', exact: true })
+    await history.click()
+    const games = page.locator('.history-game')
+    const remove = (i: number) => games.nth(i).getByText('刪除本局').click()
+    for (const i of [0, 1]) {
+      await remove(i)
+      page.once('dialog', d => d.accept())
+      await page.getByText('保留空白局，標示手動清空').click()
+      await expect(games.nth(i)).toContainText('使用者曾手動清空本局')
+    }
+    await remove(2)
+    const only = page.getByRole('button', { name: /只刪除最後一局/ })
+    const all = page.getByRole('button', { name: /連同前面已清空局一起刪除/ })
+    await expect(only).toContainText('第 3 局（2 張）')
+    await expect(all).toContainText('第 1 局（0 張）、第 2 局（0 張）、第 3 局（2 張）')
+    await page.screenshot({ path: info.outputPath('tail-choices.png') })
+    await page.getByRole('button', { name: '取消', exact: true }).click()
+    await expect(games).toHaveCount(3)
+    await remove(2)
+    page.once('dialog', d => d.accept())
+    await only.click()
+    await expect(games).toHaveCount(2)
+    await page.getByRole('button', { name: '出卡紀錄', exact: true }).click()
+    await expect(page.getByText('第 2 局已手動清空')).toBeVisible()
+    await expect(page.getByLabel('卡片編號', { exact: true })).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath('new-game-required.png') })
+    page.once('dialog', d => d.accept())
+    await page.getByRole('button', { name: '開始新的一局' }).click()
+    await draw(page, '左卡匣', '022')
+    await history.click()
+    await remove(2)
+    const messages: string[] = []
+    page.on('dialog', async d => {
+      messages.push(d.message())
+      if (messages.length === 2) await d.dismiss()
+      else await d.accept()
+    })
+    await all.click()
+    expect(messages[0]).toContain('第 1 局（0 張）、第 2 局（0 張）、第 3 局（1 張）')
+    expect(messages[1]).toContain('3 局 · 1 張')
+    await expect(games).toHaveCount(3)
+    await all.click()
+    await expect(page.locator('.history-session')).toHaveCount(0)
+    expect(messages).toHaveLength(4)
   } finally { await db.close() }
 })
