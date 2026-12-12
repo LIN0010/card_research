@@ -57,10 +57,10 @@ export function SegmentControls({ segment, data, mutate, busy }: { segment: Segm
 export function SessionActions({ segment, mutate, busy }: { segment: Segment; mutate: Mutate; busy: boolean }) {
   const helpId = useId()
   if (segment.ended_at) return <span className="muted ended-label">本次紀錄已結束，紀錄會好好保留。</span>
-  return <><div className="session-action-guide"><button className="primary" aria-label="下一局（卡序延續）" aria-describedby={`${helpId}-next`} disabled={busy} onClick={() => { void mutate('start_game', { segment_id: segment.id }).catch(() => {}) }}><Icon name="plus" size={17} /><span>下一局<span className="action-qualifier">（卡序延續）</span></span></button>
+  return <><div className="session-action-guide"><button className="primary" aria-label="開始新的一局" aria-describedby={`${helpId}-next`} disabled={busy} onClick={() => { if (window.confirm('確定開始新的一局？卡序會延續。這不是記錄下一張卡。若要新增卡片，請使用快速出卡紀錄表單。')) void mutate('start_game', { segment_id: segment.id }).catch(() => {}) }}><Icon name="plus" size={17} /><span>開始新的一局</span></button>
       <small id={`${helpId}-next`}>同一台機器繼續遊玩，中間沒有其他人抽卡。</small>
     </div>
-    <div className="session-action-guide"><button className="end-session" aria-describedby={`${helpId}-end`} disabled={busy} onClick={() => { if (window.confirm('確定要結束本次紀錄嗎？\n離開、換機台或其他玩家接手時使用。\n所有紀錄會保留；若同一台機器繼續遊玩且中間沒有其他人抽卡，請選「下一局（卡序延續）」。')) void mutate('close_segment', { segment_id: segment.id }).catch(() => {}) }}>結束本次紀錄</button>
+    <div className="session-action-guide"><button className="end-session" aria-describedby={`${helpId}-end`} disabled={busy} onClick={() => { if (window.confirm('確定要結束本次紀錄嗎？\n離開、換機台或其他玩家接手時使用。\n所有紀錄會保留；若同一台機器繼續遊玩且中間沒有其他人抽卡，請選「開始新的一局」。')) void mutate('close_segment', { segment_id: segment.id }).catch(() => {}) }}>結束本次紀錄</button>
       <small id={`${helpId}-end`}>離開、換機台或其他玩家接手時使用。</small>
     </div></>
 }

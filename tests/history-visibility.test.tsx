@@ -48,7 +48,7 @@ it('shows only the history empty message when no valid draws remain', () => {
   expect(screen.queryByRole('note')).not.toBeInTheDocument()
   expect(screen.queryByText(/符合.*筆/)).not.toBeInTheDocument()
   expect(screen.queryByText('尚無符合的紀錄。')).not.toBeInTheDocument()
-  expect(screen.queryByText(/已結束空場次|進行中空場次|仍有卡片/)).not.toBeInTheDocument()
+  expect(screen.getByText(/無有效卡片的場次/)).toBeVisible()
 })
 
 it('shows the same empty state when all remaining rows are legacy revoked cards', () => {
@@ -59,7 +59,7 @@ it('shows the same empty state when all remaining rows are legacy revoked cards'
   expect(screen.queryByRole('note')).not.toBeInTheDocument()
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
   expect(screen.queryByText('AP6-049', { exact: true })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(screen.getByText(/無有效卡片的場次/)).toBeVisible()
 })
 
 it('does not mistake card-number search misses for deleted gaps or globally empty history', async () => {
@@ -80,6 +80,7 @@ it('recovers session and game filters when deleting the last card hides a select
   await user.selectOptions(screen.getByLabelText('抽卡場次篩選'), 'populated')
   await user.selectOptions(screen.getByLabelText('遊戲局數篩選'), 'game')
   const updated = structuredClone(data)
+  updated.games.push({ ...data.games[0], id: 'other-game', segment_id: 'open-empty' })
   updated.draws = [{ ...data.draws[0], id: 'other', segment_id: 'open-empty', game_id: 'other-game', draw_index: 2, card_number: 'AP6-022' }]
   rerender(<History data={updated} mutate={mutate} busy={false} />)
   expect(screen.getByLabelText('抽卡場次篩選')).toHaveValue('')
@@ -88,4 +89,19 @@ it('recovers session and game filters when deleting the last card hides a select
   expect(screen.getByText('AP6-022', { exact: true })).toBeInTheDocument()
   expect(screen.getByRole('note')).toHaveTextContent('進行中空場次 · 原始序號缺口：#1。')
   expect(mutate).not.toHaveBeenCalled()
+})
+
+it('requires both confirmations even when search hides cards in the only game', async () => {
+  const user = userEvent.setup()
+  const mutate = vi.fn()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true).mockReturnValueOnce(false)
+  try {
+    render(<History data={fixture()} mutate={mutate} busy={false} />)
+    await user.type(screen.getByLabelText('搜尋卡號'), '049')
+    await user.click(screen.getByRole('button', { name: '刪除本局' }))
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(confirm.mock.calls[0][0]).toContain('無法復原')
+    expect(confirm.mock.calls[1][0]).toContain('1 局 · 2 張')
+    expect(mutate).not.toHaveBeenCalled()
+  } finally { confirm.mockRestore() }
 })

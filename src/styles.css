@@ -330,3 +330,11 @@ footer span { color: #b9a2ce; padding-inline: .4rem; }
 .draw-time-options label, .draw-time-fields label { margin-bottom: 0; }
 .draw-time-mode .muted { margin-block: .5rem; }
 .draw-time-fields input { min-width: 0; max-width: 100%; }
+
+.history-session { border-top: 1px solid var(--line); padding-block: .75rem; overflow-wrap: anywhere; }
+.history-session > summary { color: var(--purple); font-size: 1rem; }
+.history-session > summary small { font-weight: 400; margin-top: .3rem; }
+.history-game { padding: .65rem; margin-block: .65rem; background: var(--lavender); border-radius: 12px; }
+.history-game > .actions { margin-bottom: .5rem; }
+.history-session button { font-size: .82rem; }
+.history-session > button, .history-game > .actions button { color: #97515d; }
